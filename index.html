@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fresh Fruit Guard Dashboard</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        body { background-color: #f0f2f5; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        .status-indicator {
+            width: 60px; height: 60px; border-radius: 50%;
+            display: inline-block; border: 4px solid rgba(0,0,0,0.1);
+            transition: background-color 0.5s ease;
+        }
+        .card { border: none; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.05); margin-bottom: 20px; }
+        .value-display { font-size: 2.5rem; font-weight: 700; color: #343a40; }
+        .fruit-icon { font-size: 3.5rem; }
+        .prediction-text { font-size: 1.1rem; font-weight: 500; color: #495057; }
+        .btn-group-xs > .btn, .btn-xs { padding: .25rem .4rem; font-size: .875rem; line-height: 1.5; border-radius: .2rem; }
+    </style>
+</head>
+<body>
+
+    <nav class="navbar navbar-expand-lg navbar-dark bg-dark mb-4 shadow-sm">
+        <div class="container">
+            <span class="navbar-brand mb-0 h1">🛡️ Fresh Fruit Guard</span>
+            
+            <div class="d-flex align-items-center gap-2">
+                <span class="text-light small d-none d-md-block">Оберіть фрукт:</span>
+                <select id="fruitSelector" class="form-select form-select-sm" style="width: auto; min-width: 150px;" onchange="onFruitSelected(this.value)">
+                    <option value="" selected>Авто (від сенсора)</option>
+                </select>
+            </div>
+
+            <span class="navbar-text text-light ms-3 badge bg-secondary" id="connectionStatus">Connecting...</span>
+        </div>
+    </nav>
+
+    <div class="container">
+        <div class="row mb-4">
+            <div class="col-12">
+                <div class="card bg-primary text-white p-4">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <div>
+                            <h6 class="mb-1 text-white-50 text-uppercase letter-spacing-1">Активний профіль</h6>
+                            <h1 class="mb-0 text-uppercase fw-bold" id="currentFruitName">---</h1>
+                            <small class="text-white-50">Джерело даних: <span id="sensorRawType" class="fw-bold text-white">...</span></small>
+                        </div>
+                        <div class="fruit-icon" id="fruitEmoji">📦</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="row text-center g-4">
+            <div class="col-md-4">
+                <div class="card p-4 h-100 d-flex flex-column justify-content-center align-items-center">
+                    <h5 class="text-muted text-uppercase small mb-3">Статус партії</h5>
+                    <div id="statusCircle" class="status-indicator mb-3" style="background-color: gray;"></div>
+                    <h3 id="statusText" class="fw-bold text-dark">---</h3>
+                </div>
+            </div>
+
+            <div class="col-md-4">
+                <div class="card p-4 h-100">
+                    <h5 class="text-muted text-uppercase small mb-3">Концентрація Етилену</h5>
+                    <div>
+                        <span id="gasValue" class="value-display">0</span>
+                        <span class="text-muted fs-5">ppm</span>
+                    </div>
+                    <div class="progress mt-3 mb-2" style="height: 8px; background-color: #e9ecef;">
+                        <div id="gasProgress" class="progress-bar bg-info" role="progressbar" style="width: 0%"></div>
+                    </div>
+                    <div class="d-flex justify-content-between text-muted small">
+                        <span>0 ppm</span>
+                        <span>Ліміт: <span id="maxLimit">--</span> ppm</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-md-4">
+                <div class="card p-4 h-100 d-flex flex-column justify-content-center">
+                    <h5 class="text-muted text-uppercase small mb-3">Прогноз</h5>
+                    <div class="mt-2">
+                        <p id="predictionText" class="prediction-text">Розрахунок...</p>
+                    </div>
+                    <hr class="my-3" style="opacity: 0.1;">
+                    <small class="text-muted">Оцінка базується на поточній динаміці виділення газів</small>
+                </div>
+            </div>
+        </div>
+
+        <div class="row mt-4 mb-5">
+            <div class="col-12">
+                <div class="card p-4">
+                    <div class="d-flex justify-content-between align-items-center mb-3">
+                        <div>
+                            <h5 class="mb-0">Історія вимірювань</h5>
+                            <small class="text-muted" id="lastUpdate">Оновлено: --:--:--</small>
+                        </div>
+                        
+                        <div class="btn-group" role="group" aria-label="Time period">
+                            <button type="button" class="btn btn-outline-secondary btn-sm active" onclick="changeChartPeriod('24h', this)">24 Год</button>
+                            <button type="button" class="btn btn-outline-secondary btn-sm" onclick="changeChartPeriod('48h', this)">48 Год</button>
+                            <button type="button" class="btn btn-outline-secondary btn-sm" onclick="changeChartPeriod('1w', this)">1 Тиждень</button>
+                        </div>
+                    </div>
+                    <div style="position: relative; height: 300px; width: 100%;">
+                        <canvas id="gasChart"></canvas>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script>
+        const fruitEmojis = {
+            'банани': '🍌', 'яблука': '🍎', 'груші': '🍐', 
+            'полуниці': '🍓', 'апельсини': '🍊', 'ківі': '🥝',
+            'персики': '🍑', 'авокадо': '🥑', 'мандарини': '🍊', 'хурма': '🟠'
+        };
+
+        let userSelectedFruit = "";
+        let currentChartPeriod = "24h";
+
+        // Init Chart
+        const ctx = document.getElementById('gasChart').getContext('2d');
+        const gasChart = new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels: [],
+                datasets: [{
+                    label: 'Етилен (ppm)',
+                    data: [],
+                    borderColor: '#0d6efd',
+                    backgroundColor: 'rgba(13, 110, 253, 0.1)',
+                    borderWidth: 2,
+                    pointRadius: 0,
+                    pointHoverRadius: 4,
+                    fill: true,
+                    tension: 0.4
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: { legend: { display: false } },
+                scales: {
+                    x: { grid: { display: false } },
+                    y: { beginAtZero: true, grid: { color: '#f0f0f0' } }
+                },
+                interaction: { intersect: false, mode: 'index' },
+                animation: false
+            }
+        });
+
+        async function loadFruitsList() {
+            try {
+                const response = await fetch('/api/fruits');
+                const fruits = await response.json();
+                const selector = document.getElementById('fruitSelector');
+                fruits.forEach(fruit => {
+                    const option = document.createElement('option');
+                    option.value = fruit;
+                    option.text = fruit.charAt(0).toUpperCase() + fruit.slice(1);
+                    selector.appendChild(option);
+                });
+            } catch (e) { console.error(e); }
+        }
+
+        function onFruitSelected(value) {
+            userSelectedFruit = value;
+            updateDashboard();
+        }
+
+        function changeChartPeriod(period, btnElement) {
+            currentChartPeriod = period;
+            
+            const buttons = btnElement.parentElement.querySelectorAll('.btn');
+            buttons.forEach(btn => btn.classList.remove('active'));
+            btnElement.classList.add('active');
+            
+            updateHistory();
+        }
+
+        async function updateDashboard() {
+            try {
+                let url = '/api/current';
+                if (userSelectedFruit) url += `?fruit=${userSelectedFruit}`;
+
+                const response = await fetch(url);
+                const data = await response.json();
+
+                // UI Update
+                const activeFruit = data.fruit_type || "unknown";
+                document.getElementById('currentFruitName').innerText = activeFruit;
+                document.getElementById('fruitEmoji').innerText = fruitEmojis[activeFruit] || '📦';
+                document.getElementById('sensorRawType').innerText = data.sensor_fruit_type || "n/a";
+
+                document.getElementById('gasValue').innerText = data.value.toFixed(1);
+                document.getElementById('statusText').innerText = data.status;
+                document.getElementById('maxLimit').innerText = data.max_limit;
+
+                // Progress Bar
+                const progress = Math.min((data.value / data.max_limit) * 100, 100);
+                const pBar = document.getElementById('gasProgress');
+                pBar.style.width = progress + "%";
+                pBar.className = "progress-bar " + (progress < 40 ? "bg-success" : (progress < 80 ? "bg-warning" : "bg-danger"));
+
+                // Prediction Text
+                document.getElementById('predictionText').innerText = data.prediction_text || "Недостатньо даних";
+                
+                // Status Color
+                const colors = { 'green': '#198754', 'yellow': '#ffc107', 'red': '#dc3545' };
+                document.getElementById('statusCircle').style.backgroundColor = colors[data.led_color] || 'gray';
+                
+                document.getElementById('connectionStatus').innerText = "Online";
+                document.getElementById('connectionStatus').className = "navbar-text text-light ms-3 badge bg-success";
+            } catch (e) {
+                document.getElementById('connectionStatus').innerText = "Offline";
+                document.getElementById('connectionStatus').className = "navbar-text text-light ms-3 badge bg-danger";
+            }
+        }
+
+        async function updateHistory() {
+            try {
+                // Fetch history with period parameter
+                const response = await fetch(`/api/history?period=${currentChartPeriod}`);
+                const data = await response.json();
+                
+                // Check data size to prevent browser lag if too many points
+                // Simple sampling if > 100 points
+                let displayData = data;
+                if (data.length > 200) {
+                    const step = Math.ceil(data.length / 200);
+                    displayData = data.filter((_, index) => index % step === 0);
+                }
+
+                gasChart.data.labels = displayData.map(d => new Date(d.timestamp * 1000).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}));
+                gasChart.data.datasets[0].data = displayData.map(d => d.value);
+                gasChart.update();
+                
+                document.getElementById('lastUpdate').innerText = "Оновлено: " + new Date().toLocaleTimeString();
+            } catch (e) { console.error("History fetch error", e); }
+        }
+
+        loadFruitsList();
+        setInterval(updateDashboard, 5000);
+        setInterval(updateHistory, 5000); // Refresh every 5s
+        updateDashboard();
+        updateHistory();
+    </script>
+</body>
+</html>
